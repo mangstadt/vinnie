@@ -172,24 +172,6 @@ public final class VObjectPropertyValues {
 	}
 
 	/**
-	 * Escapes all special characters within the given string.
-	 * @param string the string to escape
-	 * @param escapeCommas true to escape comma characters, false not to.
-	 * Old-style syntax does not expect commas to be escaped in semi-structured
-	 * values.
-	 * @param sb the buffer on which to append the escaped string
-	 */
-	private static void escape(String string, boolean escapeCommas, StringBuilder sb) {
-		for (int i = 0; i < string.length(); i++) {
-			char c = string.charAt(i);
-			if (c == '\\' || c == ';' || (escapeCommas && c == ',')) {
-				sb.append('\\');
-			}
-			sb.append(c);
-		}
-	}
-
-	/**
 	 * <p>
 	 * Parses a "list" property value.
 	 * </p>
@@ -241,7 +223,7 @@ public final class VObjectPropertyValues {
 	 * @return the list value string
 	 */
 	public static String writeList(Collection<?> values) {
-		StringBuilder sb = new StringBuilder();
+		EscapingStringBuilder sb = new EscapingStringBuilder();
 
 		boolean first = true;
 		for (Object value : values) {
@@ -252,7 +234,7 @@ public final class VObjectPropertyValues {
 			if (value == null) {
 				sb.append("null");
 			} else {
-				escape(value.toString(), true, sb);
+				sb.escapeValue(value.toString());
 			}
 
 			first = false;
@@ -348,7 +330,7 @@ public final class VObjectPropertyValues {
 	 * @return the semi-structured value string
 	 */
 	public static String writeSemiStructured(List<?> values, boolean escapeCommas, boolean includeTrailingSemicolons) {
-		StringBuilder sb = new StringBuilder();
+		EscapingStringBuilder sb = new EscapingStringBuilder();
 
 		boolean first = true;
 		for (Object value : values) {
@@ -359,14 +341,19 @@ public final class VObjectPropertyValues {
 			if (value == null) {
 				sb.append("null");
 			} else {
-				escape(value.toString(), escapeCommas, sb);
+				String valueStr = value.toString();
+				if (escapeCommas) {
+					sb.escapeValue(valueStr);
+				} else {
+					sb.escapeValueNotCommas(valueStr);
+				}
 			}
 
 			first = false;
 		}
 
 		if (!includeTrailingSemicolons) {
-			trimTrailingSemicolons(sb);
+			sb.trimTrailingSemicolons();
 		}
 
 		return sb.toString();
@@ -497,7 +484,7 @@ public final class VObjectPropertyValues {
 	 * @return the structured value string
 	 */
 	public static String writeStructured(List<? extends List<?>> components, boolean includeTrailingSemicolons) {
-		StringBuilder sb = new StringBuilder();
+		EscapingStringBuilder sb = new EscapingStringBuilder();
 		boolean firstComponent = true;
 		for (List<?> component : components) {
 			if (!firstComponent) {
@@ -513,7 +500,7 @@ public final class VObjectPropertyValues {
 				if (value == null) {
 					sb.append("null");
 				} else {
-					escape(value.toString(), true, sb);
+					sb.escapeValue(value.toString());
 				}
 
 				firstValue = false;
@@ -523,7 +510,7 @@ public final class VObjectPropertyValues {
 		}
 
 		if (!includeTrailingSemicolons) {
-			trimTrailingSemicolons(sb);
+			sb.trimTrailingSemicolons();
 		}
 
 		return sb.toString();
@@ -675,7 +662,7 @@ public final class VObjectPropertyValues {
 	 * @return the multimap value string
 	 */
 	public static String writeMultimap(Map<LaciToken, ? extends List<?>> multimap) {
-		StringBuilder sb = new StringBuilder();
+		EscapingStringBuilder sb = new EscapingStringBuilder();
 		boolean firstKey = true;
 		for (Map.Entry<LaciToken, ? extends List<?>> entry : multimap.entrySet()) {
 			if (!firstKey) {
@@ -684,7 +671,7 @@ public final class VObjectPropertyValues {
 			firstKey = false;
 
 			String key = entry.getKey().toUpperCase();
-			escape(key, true, sb);
+			sb.escapeMultimapKey(key);
 
 			List<?> values = entry.getValue();
 			if (values.isEmpty()) {
@@ -702,7 +689,7 @@ public final class VObjectPropertyValues {
 				if (value == null) {
 					sb.append("null");
 				} else {
-					escape(value.toString(), true, sb);
+					sb.escapeValue(value.toString());
 				}
 
 				firstValue = false;
@@ -710,34 +697,6 @@ public final class VObjectPropertyValues {
 		}
 
 		return sb.toString();
-	}
-
-	/**
-	 * Removes trailing semicolon characters from the end of the given buffer.
-	 * @param sb the buffer
-	 */
-	private static void trimTrailingSemicolons(StringBuilder sb) {
-		int index = -1;
-		for (int i = sb.length() - 1; i >= 0; i--) {
-			char c = sb.charAt(i);
-			if (c == ';') {
-				continue;
-			}
-
-			boolean atTheEndOfTheString = (i == sb.length() - 1);
-			boolean escapedSemicolonFound = (c == '\\' && !atTheEndOfTheString);
-			if (escapedSemicolonFound) {
-				/*
-				 * Do not trim escaped semicolons, treat as normal characters.
-				 */
-				index = i + 1;
-			} else {
-				index = i;
-			}
-
-			break;
-		}
-		sb.setLength(index + 1);
 	}
 
 	/**
@@ -1074,6 +1033,136 @@ public final class VObjectPropertyValues {
 		 */
 		public String build(boolean includeTrailingSemicolons) {
 			return writeStructured(components, includeTrailingSemicolons);
+		}
+	}
+
+	private static class EscapingStringBuilder implements CharSequence {
+		private final StringBuilder sb = new StringBuilder();
+
+		public EscapingStringBuilder append(CharSequence string) {
+			sb.append(string);
+			return this;
+		}
+
+		public EscapingStringBuilder append(char c) {
+			sb.append(c);
+			return this;
+		}
+
+		/**
+		 * Backslash-escapes all special characters within the given string.
+		 * @param string the string
+		 * @param specialChars the special characters
+		 * @return this
+		 */
+		private EscapingStringBuilder escape(String string, String specialChars) {
+			string.chars().forEach(i -> {
+				if (specialChars.indexOf(i) >= 0) {
+					sb.append('\\');
+				}
+				sb.append((char) i);
+			});
+
+			return this;
+		}
+
+		/**
+		 * <p>
+		 * Backslash-escapes these special characters:
+		 * </p>
+		 * <ul>
+		 * <li>backslashes ({@code \})</li>
+		 * <li>commas ({@code ,})</li>
+		 * <li>semi-colons ({@code ;})</li>
+		 * </ul>
+		 * @param string the string to escape
+		 * @return this
+		 */
+		public EscapingStringBuilder escapeValue(String string) {
+			return escape(string, "\\;,");
+		}
+
+		/**
+		 * <p>
+		 * Backslash-escapes these special characters:
+		 * </p>
+		 * <ul>
+		 * <li>backslashes ({@code \})</li>
+		 * <li>semi-colons ({@code ;})</li>
+		 * </ul>
+		 * @param string the string to escape
+		 * @return this
+		 */
+		public EscapingStringBuilder escapeValueNotCommas(String string) {
+			return escape(string, "\\;");
+		}
+
+		/**
+		 * <p>
+		 * Backslash-escapes these special characters:
+		 * </p>
+		 * <ul>
+		 * <li>backslashes ({@code \})</li>
+		 * <li>commas ({@code ,})</li>
+		 * <li>semi-colons ({@code ;})</li>
+		 * <li>equals ({@code =})</li>
+		 * </ul>
+		 * @param string the string to escape
+		 * @return this
+		 */
+		public EscapingStringBuilder escapeMultimapKey(String string) {
+			return escape(string, "\\;,=");
+		}
+
+		/**
+		 * Removes trailing semicolon characters.
+		 * @return this
+		 */
+		public EscapingStringBuilder trimTrailingSemicolons() {
+			int index = -1;
+			for (int i = sb.length() - 1; i >= 0; i--) {
+				char c = sb.charAt(i);
+				if (c == ';') {
+					continue;
+				}
+
+				boolean atTheEndOfTheString = (i == sb.length() - 1);
+				boolean escapedSemicolonFound = (c == '\\' && !atTheEndOfTheString);
+				if (escapedSemicolonFound) {
+					/*
+					 * Do not trim escaped semicolons, treat as normal
+					 * characters.
+					 */
+					index = i + 1;
+				} else {
+					index = i;
+				}
+
+				break;
+			}
+
+			sb.setLength(index + 1);
+			return this;
+		}
+
+		@Override
+		public int length() {
+			return sb.length();
+		}
+
+		@Override
+		public char charAt(int index) {
+			return sb.charAt(index);
+		}
+
+		@Override
+		public CharSequence subSequence(int start, int end) {
+			return sb.subSequence(start, end);
+		}
+
+		@Override
+		public String toString() {
+			return sb.toString();
 		}
 	}
 

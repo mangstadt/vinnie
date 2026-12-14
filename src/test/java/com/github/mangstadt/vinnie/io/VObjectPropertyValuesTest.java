@@ -255,13 +255,13 @@ class VObjectPropertyValuesTest {
 
 	@Test
 	void parseMultimap() {
-		Map<LaciToken, List<String>> actual = VObjectPropertyValues.parseMultimap("ONE=two;one=two;;ONE=two;THREE;FOUR=five,six\\,seven\\;eight;NINE=;TEN=eleven=twelve");
+		Map<LaciToken, List<String>> actual = VObjectPropertyValues.parseMultimap("ONE=two;one=two;;ONE=two;THREE;FOUR=five,six\\,seven\\;eight;NINE=;TEN\\==eleven=twelve");
 		Map<LaciToken, List<String>> expected = new HashMap<>();
 		expected.put(new LaciToken("ONE"), Arrays.asList("two", "two", "two"));
 		expected.put(new LaciToken("THREE"), Arrays.asList(""));
 		expected.put(new LaciToken("FOUR"), Arrays.asList("five", "six,seven;eight"));
 		expected.put(new LaciToken("NINE"), Arrays.asList(""));
-		expected.put(new LaciToken("TEN"), Arrays.asList("eleven=twelve"));
+		expected.put(new LaciToken("TEN="), Arrays.asList("eleven=twelve"));
 		assertEquals(expected, actual);
 
 		actual = VObjectPropertyValues.parseMultimap("");
@@ -275,9 +275,9 @@ class VObjectPropertyValuesTest {
 		input.put(new LaciToken("B"), asList("two", "three,four;five", null));
 		input.put(new LaciToken("C"), asList(""));
 		input.put(new LaciToken("d"), asList("six=seven"));
-		input.put(new LaciToken("E"), Arrays.<String> asList());
+		input.put(new LaciToken("E="), Arrays.<String> asList());
 
-		String expected = "A=one;B=two,three\\,four\\;five,null;C=;D=six=seven;E";
+		String expected = "A=one;B=two,three\\,four\\;five,null;C=;D=six=seven;E\\=";
 		String actual = VObjectPropertyValues.writeMultimap(input);
 		assertEquals(expected, actual);
 	}
