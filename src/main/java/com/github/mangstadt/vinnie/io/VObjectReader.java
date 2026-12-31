@@ -651,9 +651,11 @@ public class VObjectReader implements Closeable {
 			}
 
 			if (paramValueEscapeChar != 0) {
-				unescapeAndAppendParamValueChar(paramValueEscapeChar, ch);
+				boolean consumed = unescapeAndAppendParamValueChar(paramValueEscapeChar, ch);
 				paramValueEscapeChar = 0;
-				continue;
+				if (consumed) {
+					continue;
+				}
 			}
 
 			if (isParamValueEscapeChar(curParamName, ch, syntax)) {
@@ -727,13 +729,13 @@ public class VObjectReader implements Closeable {
 		return property;
 	}
 
-	private void unescapeAndAppendParamValueChar(char escapeChar, char ch) {
+	private boolean unescapeAndAppendParamValueChar(char escapeChar, char ch) {
 		switch (escapeChar) {
 		case '\\':
 			switch (ch) {
 			case '\\':
 				buffer.append(ch);
-				return;
+				return true;
 			case ';':
 				/*
 				 * Semicolons can only be escaped in parameter values when
@@ -742,22 +744,25 @@ public class VObjectReader implements Closeable {
 				 * double quotes.
 				 */
 				buffer.append(ch);
-				return;
+				return true;
 			}
 			break;
 		case '^':
 			switch (ch) {
 			case '^':
 				buffer.append(ch);
-				return;
+				return true;
 			case 'n':
 				buffer.append(NEWLINE);
-				return;
+				return true;
 			case '\'':
 				buffer.append('"');
-				return;
+				return true;
+			default:
+				// An unknown caret sequence leaves the following character to the parser.
+				buffer.append(escapeChar);
+				return false;
 			}
-			break;
 		}
 
 		/*
@@ -765,6 +770,7 @@ public class VObjectReader implements Closeable {
 		 * valid escape sequence.
 		 */
 		buffer.append(escapeChar).append(ch);
+		return true;
 	}
 
 	private boolean isParamValueEscapeChar(LaciToken curParamName, char ch, SyntaxStyle syntax) {
