@@ -930,6 +930,23 @@ class VObjectReaderTest {
 		}
 	}
 
+
+	@Test
+	void literalCaretBeforeParameterDelimiters() throws Exception {
+		String input = "PROP;PARAM=one^:first\r\n"
+			+ "PROP;PARAM=\"two^\":second\r\n"
+			+ "PROP;PARAM=three^,four^;OTHER=flavor:third";
+		VObjectDataListenerMock listener = spy(new VObjectDataListenerMock());
+		try (VObjectReader reader = reader(input, SyntaxStyle.MODERN)) {
+			reader.parse(listener);
+		}
+
+		InOrder inorder = inOrder(listener);
+		inorder.verify(listener).onProperty(eq(property().name("PROP").param("PARAM", "one^").value("first").build()), any(Context.class));
+		inorder.verify(listener).onProperty(eq(property().name("PROP").param("PARAM", "two^").value("second").build()), any(Context.class));
+		inorder.verify(listener).onProperty(eq(property().name("PROP").param("PARAM", "three^", "four^").param("OTHER", "flavor").value("third").build()), any(Context.class));
+	}
+
 	/**
 	 * Asserts that it can unfold folded lines.
 	 */
